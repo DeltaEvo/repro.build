@@ -10,6 +10,10 @@ use super::inode;
 pub const ROOT_DIRECTORY: &'static str = concat!('.', env!("CARGO_BIN_NAME"));
 
 pub fn is_inside(table: &inode::Table, inode: inode::Inode) -> bool {
+    if inode.is_root() {
+        return false;
+    }
+
     let name = table.name(inode);
 
     // If there is no last parent it means that the inode
@@ -46,9 +50,9 @@ pub fn readdir(table: &inode::Table, inode: inode::Inode) -> Option<&'static [&'
     let matcher = Matcher(table, inode);
 
     if matcher.matches(&[]) {
-        Some(&["pid", "licorne"])
-    } else if matcher.matches(&["licorne"]) {
-        Some(&["magique"])
+        Some(&["pid", "new"])
+    } else if matcher.matches(&["new"]) {
+        Some(&["rule", "tool"])
     } else {
         None
     }
@@ -58,8 +62,9 @@ pub fn file_type(table: &inode::Table, inode: inode::Inode) -> Option<FileType> 
     let file_types: &[(&[&'static str], _)] = &[
         (&[], FileType::Directory),
         (&["pid"], FileType::RegularFile),
-        (&["licorne"], FileType::Directory),
-        (&["licorne", "magique"], FileType::RegularFile),
+        (&["new"], FileType::Directory),
+        (&["new", "rule"], FileType::RegularFile),
+        (&["new", "tool"], FileType::RegularFile),
     ];
     let matcher = Matcher(table, inode);
 
@@ -77,6 +82,52 @@ pub fn read(table: &inode::Table, inode: inode::Inode) -> Option<Vec<u8>> {
         Some(format!("{}", process::id()).into_bytes())
     } else {
         None
+    }
+}
+
+fn split_twice(input: &str, sep: char) -> Option<(&str, &str, &str)> {
+    let Some((first, rem)) = input.split_once(sep) else {
+        return None;
+    };
+
+    let Some((second, third)) = rem.split_once(sep) else {
+        return None;
+    };
+
+    Some((first, second, third))
+}
+
+pub fn write(
+    table: &inode::Table,
+    inode: inode::Inode,
+    offset: i64,
+    data: &[u8],
+    tools: &mut Vec<String>,
+    rules: &mut Vec<super::Rule>,
+) {
+    let matcher = Matcher(table, inode);
+
+    if matcher.matches(&["new", "tool"]) {
+        let tool = std::str::from_utf8(data).unwrap();
+
+        println!("tool {:?}", tool);
+
+        tools.push(tool.to_owned());
+    } else if matcher.matches(&["new", "rule"]) {
+        let rule = std::str::from_utf8(data).unwrap();
+
+        let Some((tool, input, output)) = split_twice(rule, '\0') else {
+            println!("invalid rule {:?}", rule);
+            return;
+        };
+
+        println!("rule {:?}", rule);
+
+        rules.push(super::Rule {
+            tool: tool.to_owned(),
+            input: input.to_owned(),
+            output: output.to_owned(),
+        });
     }
 }
 
